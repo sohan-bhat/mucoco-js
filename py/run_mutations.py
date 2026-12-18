@@ -48,7 +48,48 @@ BENCH = {
 }
 
 FIELDS = ["operator", "category", "language", "benchmark", "program", "original_id",
-          "applied", "runs", "same_output", "status", "error"]
+          "applied", "runs", "same_output", "same_repr", "status", "error"]
+
+
+def _repr_child(prog, func_name, func_input, q):
+    # Same call rules as mutation_functions.run_llm_answer, but returns repr and type.
+    import inspect
+    import numpy as np
+    random.seed(Seed.value)
+    try:
+        ns = {}
+        exec(prog, ns)
+        sig = inspect.signature(ns[func_name])
+        star = any(x.kind == inspect.Parameter.VAR_POSITIONAL for x in sig.parameters.values())
+        if not isinstance(func_input, np.matrix) and func_input == "no_inputs":
+            out = ns[func_name]()
+        elif (len(sig.parameters) > 1 or star) and isinstance(func_input, (list, tuple)):
+            out = ns[func_name](*func_input)
+        else:
+            out = ns[func_name](func_input)
+        q.put((type(out).__name__, repr(out)))
+    except Exception as e:
+        q.put(("error", type(e).__name__))
+
+
+def run_repr(prog, func_name, func_input, timeout=20):
+    q = multiprocessing.Queue()
+    pr = multiprocessing.Process(target=_repr_child, args=(prog, func_name, func_input, q))
+    pr.start()
+    pr.join(timeout)
+    if pr.is_alive():
+        pr.kill()
+        pr.join()
+        return ("timeout", "")
+    return q.get() if not q.empty() else ("none", "")
+
+
+def same_repr(p, cm):
+    """Stricter than MuCoCo's == check. True == 1 passes == but fails here."""
+    args = "no_inputs" if p["input_metadata"] == type(None).__name__ else p["input_args"]
+    a = run_repr(p["full_sol"], p["func_name"], copy.deepcopy(args))
+    b = run_repr(cm.mutated_dict["full_sol"], cm.func_name, copy.deepcopy(args))
+    return int(a == b)
 
 
 def inner_error(e):
@@ -136,7 +177,8 @@ def main():
                 row = dict(operator=op, category=CATEGORY[op], language="python",
                            benchmark=task_set, program=tid, original_id=qn.get("original_id", ""))
                 if not p["valid"]:
-                    row.update(applied=0, runs=0, same_output=0, status="original_invalid", error="")
+                    row.update(applied=0, runs=0, same_output=0, same_repr=0,
+                               status="original_invalid", error="")
                     rows.append(row)
                     continue
                 random.seed(Seed.value)
@@ -155,8 +197,11 @@ def main():
                 with contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
                     status, err = classify(op, run)
                 applied = int(status in ("ok", "wrong_output", "runtime_error", "timeout"))
-                row.update(applied=applied, runs=int(status in ("ok", "wrong_output")),
-                           same_output=int(status == "ok"), status=status, error=err)
+                runs = int(status in ("ok", "wrong_output"))
+                with contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
+                    strict = same_repr(p, cm) if runs else 0
+                row.update(applied=applied, runs=runs, same_output=int(status == "ok"),
+                           same_repr=strict, status=status, error=err)
                 rows.append(row)
                 if applied:
                     mutants.write(json.dumps({"program": tid, "operator": op, "status": status,

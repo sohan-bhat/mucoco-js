@@ -158,3 +158,15 @@ test('runner reports timeouts', () => {
   assert.equal(r.status, 'timeout');
   assert.ok(sameRun(r, { status: 'timeout' }));
 });
+
+test('cli answers a Python style request', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const req = { func_name: 'f', mutation_type: 'sequential', full_sol: 'function f(a) { return a; }' };
+  const r = spawnSync('node', ['src/cli.js'], { input: JSON.stringify(req), encoding: 'utf8' });
+  const out = JSON.parse(r.stdout);
+  assert.equal(out.func_name, 'generic_function1');
+  assert.match(out.full_sol, /function generic_function1\(var1\)/);
+  const bad = spawnSync('node', ['src/cli.js'], { input: JSON.stringify({ ...req, mutation_type: 'for2while' }), encoding: 'utf8' });
+  assert.equal(JSON.parse(bad.stdout).error, 'NoForLoopError');
+  assert.equal(bad.status, 1);
+});

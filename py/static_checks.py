@@ -2,9 +2,10 @@
 
 string_values_changed  literal_format mutant whose string constants differ
 bool_to_int            constant unfold mutant that turned True or False into arithmetic
-value_context_boolop   demorgan mutant from a program with and/or outside a condition
+boolop_outside_condition  demorgan mutant from a program with and or or outside a condition
 same_as_add            constant_unfold mutant equal to the constant_unfold_add mutant
 same_as_mult           constant_unfold mutant equal to the constant_unfold_mult mutant
+add_branch_used        constant_unfold mutant with more additions than the original
 """
 import ast
 import csv
@@ -34,7 +35,11 @@ def bool_to_int(orig, mut):
     return lm < lo or am > ao
 
 
-def value_context_boolop(src):
+def adds(src):
+    return sum(isinstance(n, ast.BinOp) and isinstance(n.op, ast.Add) for n in ast.walk(ast.parse(src)))
+
+
+def boolop_outside_condition(src):
     tree = ast.parse(src)
     ok = set()
 
@@ -71,18 +76,25 @@ def main():
                 counts[(bench, op, "string_values_changed")] += 1
             if op in UNFOLD and bool_to_int(d["original"], d["mutant"]):
                 counts[(bench, op, "bool_to_int")] += 1
-            if op == "demorgan" and value_context_boolop(d["original"]):
-                counts[(bench, op, "value_context_boolop")] += 1
+            if op == "demorgan" and boolop_outside_condition(d["original"]):
+                counts[(bench, op, "boolop_outside_condition")] += 1
         cu = ops.get("constant_unfold")
+        if cu and adds(cu["mutant"]) > adds(cu["original"]):
+            counts[(bench, "constant_unfold", "add_branch_used")] += 1
         if cu:
             for other, check in (("constant_unfold_add", "same_as_add"), ("constant_unfold_mult", "same_as_mult")):
                 if other in ops and ops[other]["mutant"] == cu["mutant"]:
                     counts[(bench, "constant_unfold", check)] += 1
+    checks = {"literal_format": ["string_values_changed"], "demorgan": ["boolop_outside_condition"],
+              "constant_unfold": ["same_as_add", "same_as_mult", "add_branch_used"],
+              "constant_unfold_add": ["bool_to_int"], "constant_unfold_mult": ["bool_to_int"]}
     with open(ROOT / "results" / "py_static_checks.csv", "w", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["benchmark", "operator", "check", "count"])
-        for k in sorted(counts):
-            w.writerow(list(k) + [counts[k]])
+        w.writerow(["benchmark", "operator", "check", "mutants", "count"])
+        for bench in ("CruxEval", "HumanEval"):
+            for op, names in checks.items():
+                for c in names:
+                    w.writerow([bench, op, c, counts[(bench, op, "mutants")], counts[(bench, op, c)]])
 
 
 if __name__ == "__main__":

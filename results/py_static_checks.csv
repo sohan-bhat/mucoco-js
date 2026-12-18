@@ -1,0 +1,15 @@
+benchmark,operator,check,mutants,count
+CruxEval,literal_format,string_values_changed,345,5
+CruxEval,demorgan,boolop_outside_condition,59,5
+CruxEval,constant_unfold,same_as_add,181,0
+CruxEval,constant_unfold,same_as_mult,181,50
+CruxEval,constant_unfold,add_branch_used,181,0
+CruxEval,constant_unfold_add,bool_to_int,181,8
+CruxEval,constant_unfold_mult,bool_to_int,181,8
+HumanEval,literal_format,string_values_changed,401,0
+HumanEval,demorgan,boolop_outside_condition,257,26
+HumanEval,constant_unfold,same_as_add,546,0
+HumanEval,constant_unfold,same_as_mult,546,56
+HumanEval,constant_unfold,add_branch_used,546,0
+HumanEval,constant_unfold_add,bool_to_int,546,133
+HumanEval,constant_unfold_mult,bool_to_int,546,133

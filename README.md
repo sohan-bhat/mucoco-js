@@ -22,3 +22,5 @@ node src/run.js
 .venv/bin/python py/summarize.py
 npm test
 ```
+
+Built by [Sohan Bhat](https://sohanbhat.me/).
